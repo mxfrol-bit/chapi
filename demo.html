@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ЧАППИ Admin · Создать тренд (демо)</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0-beta17/dist/css/tabler.min.css">
+<script src="https://kit.fontawesome.com/65694932fa.js" crossorigin="anonymous"></script>
+
+<script>
+// ========================================================
+// MOCK API — перехватывает fetch к /admin/api/* в демо.
+// На реальной странице этот блок не нужен — там твой бэк.
+// ========================================================
+(function() {
+  var MOCK_GROUPS = [
+    { id: 'g1', code: 'video', title: 'Генерация видео 🎬' },
+    { id: 'g2', code: 'image', title: 'Изображения 🖼️' },
+    { id: 'g3', code: 'audio', title: 'Музыка и озвучка 🎶' },
+    { id: 'g4', code: 'chat',  title: 'Чат с ИИ 💬' },
+  ];
+  var MOCK_MODELS = {
+    g1: [
+      { id: 31, title: 'Kling 3.0' }, { id: 30, title: 'Kling 3.0 Motion Control' },
+      { id: 32, title: 'Kling 3.0 Multishot' }, { id: 103, title: 'Kling Avatar' },
+      { id: 101, title: 'Luma Ray 2' }, { id: 104, title: 'OmniHuman' },
+      { id: 100, title: 'Pixverse V5' }, { id: 102, title: 'Ray Flash 2' },
+      { id: 16, title: 'Runway Aleph' }, { id: 99, title: 'Runway Gen-4' },
+      { id: 105, title: 'Seedance 2' }, { id: 106, title: 'Seedance 2 Fast' },
+      { id: 2, title: 'Veo 3.1 Fast' }, { id: 3, title: 'Veo 3.1 Quality' },
+      { id: 15, title: 'Wan 2.7' },
+    ],
+    g2: [
+      { id: 200, title: 'FLUX 2 Pro' }, { id: 201, title: 'FLUX 2 Flex' },
+      { id: 202, title: 'FLUX.1.1 Pro' }, { id: 203, title: 'FLUX.1.1 Pro Ultra' },
+      { id: 204, title: 'Flux Kontext Max' }, { id: 205, title: 'GPT Image 2' },
+      { id: 206, title: 'Grok Imagine' }, { id: 207, title: 'Ideogram V3' },
+      { id: 208, title: 'Imagen 4' }, { id: 209, title: 'Imagen 4 Ultra' },
+      { id: 210, title: 'Nano Banana 2' }, { id: 211, title: 'Nano Banana Pro' },
+      { id: 212, title: 'Recraft V3' }, { id: 213, title: 'Seedream 4.5' },
+      { id: 214, title: 'Seedream 5 Lite' },
+    ],
+    g3: [
+      { id: 300, title: 'ElevenLabs' }, { id: 301, title: 'Suno AI' },
+    ],
+    g4: [
+      { id: 400, title: 'Claude 4.6 Opus' }, { id: 401, title: 'Claude 4.6 Sonnet' },
+      { id: 402, title: 'GPT-5' }, { id: 403, title: 'GPT-5 Mini' },
+      { id: 404, title: 'Gemini 3 Pro' }, { id: 405, title: 'Grok 4' },
+    ],
+  };
+  var MOCK_MODES = {
+    video: [
+      { code: 'text_to_video',  title: '📝 Текст → Видео' },
+      { code: 'image_to_video', title: '🖼 Изображение → Видео' },
+    ],
+    image: [
+      { code: 'text_to_image',  title: '📝 Текст → Картинка' },
+      { code: 'image_to_image', title: '🖼 Картинка → Картинка' },
+    ],
+  };
+  var MOCK_DIMENSIONS = {
+    video: [
+      { code: 'quality', title: 'Качество', options: [
+        { code: 'std', title: 'Standard (720p)' },
+        { code: 'pro', title: 'Pro (1080p)' },
+        { code: '4k',  title: '4K (2160p)' },
+      ]},
+      { code: 'duration', title: 'Длительность', options: [
+        { code: '5s',  title: '5 секунд' },
+        { code: '10s', title: '10 секунд' },
+        { code: '15s', title: '15 секунд' },
+      ]},
+      { code: 'aspect', title: 'Формат', options: [
+        { code: '16:9', title: '16:9 горизонтальный' },
+        { code: '9:16', title: '9:16 вертикальный' },
+        { code: '1:1',  title: '1:1 квадратный' },
+      ]},
+      { code: 'sound', title: 'Звук', options: [
+        { code: 'on',  title: 'Включён' },
+        { code: 'off', title: 'Выключен' },
+      ]},
+    ],
+    image: [
+      { code: 'aspect', title: 'Формат', options: [
+        { code: '1:1',  title: '1:1' },
+        { code: '4:5',  title: '4:5 портрет' },
+        { code: '16:9', title: '16:9' },
+      ]},
+      { code: 'quality', title: 'Качество', options: [
+        { code: 'std', title: 'Standard' },
+        { code: 'hd',  title: 'HD' },
+      ]},
+    ],
+  };
+
+  var origFetch = window.fetch;
+  window.fetch = function(url, opts) {
+    if (typeof url !== 'string' || !url.startsWith('/admin/api/')) return origFetch(url, opts);
+    return new Promise(function(resolve) {
+      setTimeout(function() {
+        var data;
+        var m;
+        if (url === '/admin/api/groups') data = MOCK_GROUPS;
+        else if ((m = url.match(/^\/admin\/api\/group\/([^\/]+)\/models$/))) {
+          data = MOCK_MODELS[m[1]] || [];
+        } else if ((m = url.match(/^\/admin\/api\/model\/(\d+)\/modes$/))) {
+          var modelId = parseInt(m[1], 10);
+          // detect group by model
+          var groupCode = 'video';
+          if ([200,201,202,203,204,205,206,207,208,209,210,211,212,213,214].indexOf(modelId) >= 0) groupCode = 'image';
+          else if ([300,301].indexOf(modelId) >= 0) groupCode = 'audio';
+          else if ([400,401,402,403,404,405].indexOf(modelId) >= 0) groupCode = 'chat';
+          data = MOCK_MODES[groupCode] || [];
+        } else if ((m = url.match(/^\/admin\/api\/model\/(\d+)\/dimensions$/))) {
+          var modelId2 = parseInt(m[1], 10);
+          var groupCode2 = 'video';
+          if ([200,201,202,203,204,205,206,207,208,209,210,211,212,213,214].indexOf(modelId2) >= 0) groupCode2 = 'image';
+          data = MOCK_DIMENSIONS[groupCode2] || [];
+        } else if (url === '/admin/api/trend/save') {
+          data = { success: true, trend_id: 'demo-' + Math.random().toString(36).slice(2,8) };
+        } else {
+          data = {};
+        }
+        resolve({ ok: true, json: function() { return Promise.resolve(data); } });
+      }, 180);
+    });
+  };
+})();
+</script>
+
+<style>
+  body { background: #f6f8fb; }
+  .demo-banner {
+    background: #fff8e1;
+    border-bottom: 1px solid #f0d878;
+    padding: 8px 16px;
+    font-size: 13px;
+    color: #6b5a1a;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div class="demo-banner">
+  🧪 <strong>Демо-режим</strong> — API замоканы. На реальной странице вставь содержимое
+  <code>trend-editor.html</code> внутрь твоего FastAPI Admin layout.
+</div>
+
+<!-- ⬇⬇⬇ Сюда вставляется весь шаблон trend-editor.html ⬇⬇⬇ -->
+<div id="page-content"></div>
+
+<script>
+fetch('trend-editor.html')
+  .then(function(r) { return r.text(); })
+  .then(function(html) {
+    document.getElementById('page-content').innerHTML = html;
+    // Execute inline scripts (innerHTML doesn't run them automatically)
+    document.querySelectorAll('#page-content script').forEach(function(oldScript) {
+      var newScript = document.createElement('script');
+      Array.from(oldScript.attributes).forEach(function(a) { newScript.setAttribute(a.name, a.value); });
+      newScript.text = oldScript.innerHTML;
+      oldScript.parentNode.replaceChild(newScript, oldScript);
+    });
+  });
+</script>
+
+</body>
+</html>

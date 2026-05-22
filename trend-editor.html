@@ -1,0 +1,1203 @@
+<!--
+  ============================================================
+  ЗАМЕНА: страница /admin/trend-editor
+  ============================================================
+  Это шаблон страницы трендов, рендерится твоим FastAPI Admin
+  поверх существующего layout (sidebar + topbar остаются).
+  
+  Серверная часть НЕ ТРОНУТА — используются те же эндпоинты:
+    GET  /admin/api/groups
+    GET  /admin/api/group/{id}/models
+    GET  /admin/api/model/{id}/modes
+    GET  /admin/api/model/{id}/dimensions
+    POST /admin/api/trend/save
+  
+  Если у тебя есть Jinja-обёртка ({% extends "layout.html" %}),
+  оборачивай этот контент в {% block content %} ... {% endblock %}.
+  Сейчас в файле — голый HTML фрагмент, который кладётся
+  внутрь .page-body / .container-fluid.
+============================================================ -->
+
+<style>
+/* === Wizard tweaks (только эти стили — остальное берётся из Tabler) === */
+.tw-wrap { display: grid; grid-template-columns: 1fr 380px; gap: 24px; align-items: start; }
+@media (max-width: 1100px) { .tw-wrap { grid-template-columns: 1fr; } }
+
+.step { display: none; }
+.step.active { display: block; }
+
+.nav-steps { display: flex; gap: 8px; margin-bottom: 1.5rem; flex-wrap: wrap; }
+.nav-steps .badge { font-size: .85rem; padding: 7px 14px; cursor: pointer; user-select: none; }
+.nav-steps .badge.bg-primary { cursor: default; }
+
+.step-header {
+  font-weight: 600; font-size: 1.05rem;
+  margin-bottom: .75rem; color: #1d273b;
+}
+
+.option-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.option-btn {
+  padding: 8px 18px;
+  border: 2px solid #e6e7e9;
+  border-radius: 10px;
+  background: #fff; cursor: pointer;
+  transition: all .12s;
+  font-size: .92rem;
+  font-weight: 500;
+  color: #1d273b;
+  user-select: none;
+}
+.option-btn:hover { border-color: #aab2c3; background: #f8f9fb; }
+.option-btn.selected {
+  border-color: #206bc4; background: #eaf2ff;
+  color: #1559a8; font-weight: 600;
+}
+
+.option-btn.subtle {
+  padding: 5px 12px;
+  font-size: .82rem;
+  border-width: 1px;
+  border-radius: 999px;
+  font-weight: 500;
+}
+.option-btn.subtle:hover { background: #eaf2ff; border-color: #206bc4; color: #1559a8; }
+
+.summary-row {
+  display: flex; justify-content: space-between;
+  padding: 8px 0; border-bottom: 1px solid #f0f0f0;
+  font-size: .92rem;
+}
+.summary-row:last-child { border-bottom: 0; }
+.summary-label { color: #656d7d; }
+.summary-value { font-weight: 500; color: #1d273b; max-width: 60%; text-align: right; word-break: break-word; }
+
+#save-status { margin-right: 12px; font-size: .92rem; }
+
+/* ===== Prompt builder ===== */
+.prompt-tools {
+  background: #f6f8fb;
+  border: 1px solid #e6e7e9;
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 8px;
+}
+.prompt-tools .ai-hint {
+  display: flex; align-items: center; gap: 6px;
+  font-size: .85rem; font-weight: 600;
+  color: #1559a8;
+  margin-bottom: 8px;
+}
+.prompt-tools .ai-row { display: flex; gap: 8px; margin-bottom: 12px; }
+.prompt-tools .ai-row input { flex: 1; }
+
+.tpl-row {
+  display: flex; gap: 8px; overflow-x: auto;
+  padding-bottom: 6px; margin-bottom: 14px;
+  scrollbar-width: thin;
+}
+.tpl-card {
+  flex-shrink: 0; width: 140px;
+  background: #fff;
+  border: 1px solid #e6e7e9;
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: all .12s;
+  text-align: left;
+  font-family: inherit; font-size: .85rem;
+  color: #1d273b;
+}
+.tpl-card:hover { border-color: #206bc4; box-shadow: 0 2px 10px rgba(32,107,196,.1); }
+.tpl-card .e { font-size: 18px; margin-bottom: 6px; }
+.tpl-card .t { font-weight: 600; line-height: 1.25; margin-bottom: 2px; }
+.tpl-card .s { font-size: .72rem; color: #656d7d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.block-tabs {
+  display: flex; gap: 4px;
+  border-bottom: 1px solid #e6e7e9;
+  margin-bottom: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.block-tabs::-webkit-scrollbar { display: none; }
+.block-tab {
+  padding: 8px 12px;
+  background: transparent; border: 0;
+  font: inherit; font-size: .85rem; font-weight: 500;
+  color: #656d7d;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.block-tab:hover { color: #1d273b; }
+.block-tab.active { color: #1559a8; border-bottom-color: #206bc4; }
+.block-tab .c {
+  font-size: .72rem; color: #656d7d;
+  background: #eef0f3; padding: 0 5px; border-radius: 99px; min-width: 18px; text-align: center;
+}
+.block-tab.active .c { background: #d4e6ff; color: #1559a8; }
+.block-chips { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 4px; }
+
+.char-counter {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: 6px; font-size: .8rem; color: #656d7d;
+}
+
+/* ===== Phone preview ===== */
+.preview-panel {
+  position: sticky; top: 16px;
+  background: #fff; border: 1px solid #e6e7e9; border-radius: 12px;
+  padding: 14px;
+}
+.preview-head {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: .75rem; color: #656d7d;
+  text-transform: uppercase; letter-spacing: .06em;
+  font-weight: 600; margin-bottom: 12px;
+}
+.preview-toggle { display: inline-flex; background: #f6f8fb; border-radius: 8px; padding: 2px; }
+.preview-toggle button {
+  background: transparent; border: 0; color: #656d7d;
+  font: inherit; font-size: .72rem; font-weight: 600;
+  padding: 4px 10px; border-radius: 6px; cursor: pointer;
+  text-transform: none; letter-spacing: 0;
+}
+.preview-toggle button.on { background: #fff; color: #1d273b; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+
+.phone-frame {
+  width: 100%; aspect-ratio: 9/19;
+  background: #0A0A14;
+  border-radius: 28px;
+  border: 8px solid #1A1A26;
+  overflow: hidden; position: relative;
+  box-shadow: 0 24px 48px -16px rgba(0,0,0,.3);
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 12px; color: white;
+}
+
+/* Mini-app feed */
+.mp-feed { padding: 12px 10px; }
+.mp-feed-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.mp-brand { display: flex; align-items: center; gap: 6px; }
+.mp-brand-mark {
+  width: 22px; height: 22px; border-radius: 7px;
+  background: linear-gradient(135deg, #8B6BFF, #5A3FE0);
+  display: flex; align-items: center; justify-content: center;
+  color: white; font-weight: 700; font-size: 11px;
+}
+.mp-brand-text { font-size: 11px; font-weight: 700; letter-spacing: -.02em; }
+.mp-balance {
+  background: #14141F; border: 1px solid #232334; border-radius: 99px;
+  padding: 3px 8px; font-size: 9.5px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 3px;
+}
+.mp-balance i { color: #7C5CFF; font-size: 9px; }
+.mp-feed-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.mp-card {
+  border-radius: 9px; overflow: hidden;
+  background: #14141F; border: 1px solid #232334;
+  position: relative; aspect-ratio: 3/4;
+}
+.mp-card.hl { border-color: #7C5CFF; box-shadow: 0 0 0 1px #7C5CFF, 0 4px 14px -2px rgba(124,92,255,.4); }
+.mp-card .mp-thumb { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.mp-card .mp-thumb::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, transparent 45%, rgba(0,0,0,.75));
+}
+.mp-card .mp-badges {
+  position: absolute; top: 5px; left: 5px; right: 5px;
+  display: flex; justify-content: space-between; z-index: 2; gap: 4px;
+}
+.mp-bdg {
+  font-size: 8px; font-weight: 600;
+  padding: 2px 5px; border-radius: 99px;
+  background: rgba(0,0,0,.6);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255,255,255,.08);
+  color: white; letter-spacing: .02em;
+}
+.mp-bdg.hot { background: linear-gradient(135deg, #FF6B3D, #FF3D9A); border-color: transparent; }
+.mp-bdg.new { background: rgba(16,185,129,.2); border-color: rgba(16,185,129,.4); color: #34D399; }
+.mp-bdg.draft { background: rgba(245,158,11,.25); border-color: rgba(245,158,11,.4); color: #F59E0B; }
+.mp-card .mp-info { position: absolute; left: 6px; right: 6px; bottom: 6px; z-index: 2; }
+.mp-card .mp-info .mp-title {
+  font-size: 9px; font-weight: 700; margin: 0 0 1px;
+  line-height: 1.2; text-shadow: 0 1px 4px rgba(0,0,0,.5);
+  text-transform: uppercase;
+}
+.mp-card .mp-info .mp-sub { font-size: 7.5px; opacity: .85; }
+
+/* Mini-app detail */
+.mp-detail { display: flex; flex-direction: column; height: 100%; }
+.mp-detail-top { padding: 10px 10px 6px; display: flex; align-items: center; gap: 8px; }
+.mp-detail-top .ic {
+  width: 26px; height: 26px; border-radius: 50%;
+  background: #14141F; border: 1px solid #232334;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px;
+}
+.mp-detail-top .step { flex: 1; text-align: center; font-size: 9.5px; color: #9CA3AF; }
+.mp-hero {
+  margin: 4px 12px 10px; aspect-ratio: 16/9; border-radius: 10px;
+  overflow: hidden; background-size: cover; background-position: center;
+  position: relative;
+}
+.mp-hero .mp-play {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  width: 36px; height: 36px; border-radius: 50%;
+  background: rgba(0,0,0,.4); backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(255,255,255,.9);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; color: white;
+}
+.mp-detail-info { padding: 0 14px 8px; }
+.mp-detail-info h1 { font-size: 14px; font-weight: 700; margin: 0 0 3px; letter-spacing: -.02em; }
+.mp-detail-info .desc {
+  font-size: 9.5px; color: #9CA3AF; margin: 0 0 6px; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.mp-tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border-radius: 99px;
+  background: rgba(124,92,255,.12); color: #A78BFA;
+  font-size: 9.5px; font-weight: 500;
+}
+.mp-cta {
+  margin: auto 12px 12px; background: #7C5CFF; border-radius: 12px;
+  padding: 10px; text-align: center; font-size: 11px; font-weight: 600;
+}
+</style>
+
+<div class="container-fluid">
+  <div class="page-header d-print-none">
+    <div class="row align-items-center">
+      <div class="col">
+        <div class="page-pretitle">тренды</div>
+        <h2 class="page-title">Новый тренд</h2>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="page-body flex-grow-1">
+  <div class="container-fluid">
+    <div class="tw-wrap">
+
+      <!-- ============ LEFT: WIZARD ============ -->
+      <div class="card">
+        <div class="card-body">
+
+          <!-- Step navigation -->
+          <div class="nav-steps" id="nav-steps"></div>
+
+          <!-- Step 1: Category -->
+          <div class="step active" id="step-category">
+            <div class="step-header">1. Выберите категорию</div>
+            <div class="option-grid" id="category-grid">
+              <div class="text-muted">Загружаю категории…</div>
+            </div>
+          </div>
+
+          <!-- Step 2: Model -->
+          <div class="step" id="step-model">
+            <div class="step-header">2. Выберите модель</div>
+            <div class="option-grid" id="model-grid">
+              <p class="text-muted">Сначала выберите категорию</p>
+            </div>
+          </div>
+
+          <!-- Step 3: Mode -->
+          <div class="step" id="step-mode">
+            <div class="step-header">3. Режим генерации</div>
+            <div class="option-grid" id="mode-grid">
+              <p class="text-muted">Сначала выберите модель</p>
+            </div>
+          </div>
+
+          <!-- Step 4: Parameters -->
+          <div class="step" id="step-params">
+            <div class="step-header">4. Параметры</div>
+            <div id="params-container">
+              <p class="text-muted">Параметры подгружаются из модели</p>
+            </div>
+          </div>
+
+          <!-- Step 5: Content (PROMPT FOCUSED) -->
+          <div class="step" id="step-content">
+            <div class="step-header">5. Контент и промпт</div>
+
+            <div class="mb-3">
+              <label class="form-label">Заголовок <span class="text-danger">*</span></label>
+              <input type="text" class="form-control" id="f-title"
+                     placeholder="Например: Киберпанк в городе">
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Описание</label>
+              <textarea class="form-control" id="f-description" rows="2"
+                        placeholder="Короткое описание для пользователя — 1-2 предложения"></textarea>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label d-flex align-items-center justify-content-between">
+                <span>Промпт <span class="text-danger">*</span></span>
+                <small class="text-muted fw-normal">кликай по блокам ниже — добавятся в конец</small>
+              </label>
+              <textarea class="form-control font-monospace" id="f-prompt" rows="4"
+                        placeholder="cinematic portrait, dramatic lighting, anamorphic lens..."
+                        style="font-size: .88rem;"></textarea>
+              <div class="char-counter">
+                <span>Символов: <strong id="char-count">0</strong></span>
+                <button type="button" class="btn btn-link btn-sm p-0 text-muted" id="btn-clear-prompt">
+                  <i class="fas fa-times"></i> Очистить промпт
+                </button>
+              </div>
+            </div>
+
+            <!-- ===== AI helper + Templates + Block library ===== -->
+            <div class="prompt-tools">
+
+              <!-- AI helper -->
+              <div class="ai-hint">
+                <i class="fas fa-wand-magic-sparkles"></i>
+                AI-помощник — опиши идею своими словами
+              </div>
+              <div class="ai-row">
+                <input type="text" class="form-control" id="ai-idea"
+                       placeholder="например: девушка в неоновом городе под дождём">
+                <button type="button" class="btn btn-primary" id="btn-ai-generate">
+                  <i class="fas fa-wand-magic-sparkles me-1"></i> Подобрать промпт
+                </button>
+              </div>
+
+              <!-- Templates -->
+              <div class="mb-2" style="font-size: .85rem; font-weight: 600; color: #1d273b;">
+                <i class="fas fa-bolt me-1 text-muted"></i> Готовые шаблоны — клик заменяет промпт
+              </div>
+              <div class="tpl-row" id="tpl-row"></div>
+
+              <!-- Block library tabs -->
+              <div class="mb-2" style="font-size: .85rem; font-weight: 600; color: #1d273b;">
+                <i class="fas fa-cubes me-1 text-muted"></i> Библиотека блоков — клик добавляет в промпт
+              </div>
+              <div class="block-tabs" id="block-tabs"></div>
+              <div class="block-chips" id="block-chips"></div>
+            </div>
+
+            <div class="mb-3 mt-3">
+              <label class="form-label">Negative prompt <small class="text-muted">— чего НЕ должно быть</small></label>
+              <textarea class="form-control font-monospace" id="f-negative" rows="2"
+                        placeholder="low quality, blurry, watermark, text"
+                        style="font-size: .85rem;"></textarea>
+            </div>
+
+            <!-- Media + meta -->
+            <div class="row mt-4">
+              <div class="col-md-6 mb-3">
+                <label class="form-label">Превью (видео или фото)</label>
+                <input type="file" class="form-control" id="f-preview" accept="video/*,image/*">
+                <small class="text-muted">Главная картинка тренда в ленте</small>
+              </div>
+              <div class="col-md-6 mb-3">
+                <label class="form-label">Референс медиа</label>
+                <input type="file" class="form-control" id="f-reference" accept="image/*,video/*">
+                <small class="text-muted">Пример входного фото пользователя</small>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="col-md-4 mb-3">
+                <label class="form-label">Тип референса</label>
+                <select class="form-select" id="f-ref-type">
+                  <option value="image" selected>image</option>
+                  <option value="video">video</option>
+                </select>
+              </div>
+              <div class="col-md-4 mb-3">
+                <label class="form-label">Порядок</label>
+                <input type="number" class="form-control" id="f-order" value="0">
+              </div>
+              <div class="col-md-4 mb-3">
+                <label class="form-label">Статус</label>
+                <div class="mt-2">
+                  <label class="form-check form-check-inline">
+                    <input class="form-check-input" type="checkbox" id="f-published">
+                    <span class="form-check-label">Опубликовано</span>
+                  </label>
+                  <label class="form-check form-check-inline">
+                    <input class="form-check-input" type="checkbox" id="f-draft" checked>
+                    <span class="form-check-label">Черновик</span>
+                  </label>
+                  <label class="form-check form-check-inline">
+                    <input class="form-check-input" type="checkbox" id="f-hot">
+                    <span class="form-check-label">🔥 Горячий</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 6: Summary -->
+          <div class="step" id="step-summary">
+            <div class="step-header">6. Проверка перед сохранением</div>
+            <div id="summary-content" class="mb-3"></div>
+          </div>
+
+          <!-- Nav buttons -->
+          <div class="d-flex justify-content-between mt-4 pt-3 border-top">
+            <button class="btn btn-secondary" id="btn-prev">
+              <i class="fas fa-chevron-left me-1"></i> Назад
+            </button>
+            <div class="ms-auto d-flex align-items-center">
+              <span id="save-status"></span>
+              <button class="btn btn-primary" id="btn-next">
+                Далее <i class="fas fa-chevron-right ms-1"></i>
+              </button>
+              <button class="btn btn-success" id="btn-save" style="display:none;">
+                <i class="fas fa-rocket me-1"></i> Сохранить тренд
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- ============ RIGHT: PHONE PREVIEW ============ -->
+      <div class="preview-panel">
+        <div class="preview-head">
+          <span>Превью в ЧАППИ</span>
+          <div class="preview-toggle" id="preview-toggle">
+            <button class="on" data-pm="feed">Лента</button>
+            <button data-pm="detail">Карточка</button>
+          </div>
+        </div>
+        <div class="phone-frame" id="phone-frame"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+
+<script>
+(function() {
+  'use strict';
+
+  // ============================================================
+  // STATE
+  // ============================================================
+  var state = {
+    groupId: '', groupCode: '', groupTitle: '',
+    modelId: '', modelTitle: '',
+    modeCode: '', modeTitle: '',
+    configJson: {},
+    trendId: '',
+    previewDataUrl: '', // base64 preview for the phone mockup
+  };
+
+  var steps = ['step-category', 'step-model', 'step-mode', 'step-params', 'step-content', 'step-summary'];
+  var stepLabels = ['Категория', 'Модель', 'Режим', 'Параметры', 'Контент', 'Проверка'];
+  var currentStep = 0;
+  var dimensions = [];
+  var modes = [];
+  var previewMode = 'feed';
+
+  // ============================================================
+  // PROMPT TEMPLATES (готовые стили)
+  // ============================================================
+  var PROMPT_TEMPLATES = [
+    { id: 'cinematic',  emoji: '🎬', title: 'Кинематограф', tags: 'cinema · dramatic',
+      prompt: 'cinematic portrait, dramatic side lighting, anamorphic lens, shallow depth of field, film grain, color grade teal & orange, professional cinematography',
+      negative: 'low quality, blurry, watermark, cartoon, amateur' },
+    { id: 'cyberpunk', emoji: '🌃', title: 'Киберпанк', tags: 'neon · rain',
+      prompt: 'cyberpunk megacity at night, neon signs reflecting in rain puddles, magenta and cyan rim light, holographic billboards, anamorphic lens flare',
+      negative: 'daylight, rural, vintage, watermark, blurry' },
+    { id: 'anime', emoji: '🌸', title: 'Аниме', tags: 'ghibli · soft',
+      prompt: 'anime style portrait, soft sunset light, ghibli inspired palette, painterly background, gentle wind in hair, hopeful mood',
+      negative: 'realistic skin, photographic, dark, low quality' },
+    { id: 'vhs', emoji: '📼', title: '80-е / VHS', tags: 'retro · grain',
+      prompt: 'vintage VHS aesthetic, soft film grain, color bleeding, retro 80s vibe, lens distortion, analog warmth',
+      negative: 'modern, sharp, clean, watermark' },
+    { id: 'pixar', emoji: '🎈', title: '3D Pixar', tags: 'stylized · cute',
+      prompt: 'stylized 3D character, Pixar inspired, soft global illumination, expressive eyes, smooth subsurface scattering, warm friendly atmosphere',
+      negative: 'realistic photo, dark, scary, watermark' },
+    { id: 'gothic', emoji: '🦇', title: 'Готика', tags: 'dark · castle',
+      prompt: 'gothic portrait, ancient castle background, moody dark lighting, baroque details, candle light, mysterious atmosphere',
+      negative: 'bright, cheerful, modern, low quality' },
+    { id: 'fashion', emoji: '💄', title: 'Fashion-съёмка', tags: 'editorial · studio',
+      prompt: 'studio fashion editorial, soft beauty dish lighting, vogue aesthetic, neutral seamless backdrop, high contrast, magazine cover quality',
+      negative: 'casual, amateur, blurry, watermark' },
+    { id: 'plasticine', emoji: '🧱', title: 'Пластилин', tags: 'claymation · Aardman',
+      prompt: 'plasticine claymation, Aardman inspired, wonky proportions, hand-modelled texture, fingerprints visible, stop-motion feel',
+      negative: 'photorealistic, smooth digital, watermark' },
+    { id: 'scifi', emoji: '🚀', title: 'Sci-Fi', tags: 'armor · neon · hero',
+      prompt: 'sci-fi hero in futuristic armor, glowing visor, holographic HUD, dramatic neon backdrop, blockbuster movie still',
+      negative: 'medieval, fantasy, low quality, watermark' },
+    { id: 'noir', emoji: '🕶️', title: 'Нуар', tags: 'b&w · shadow',
+      prompt: 'film noir aesthetic, high contrast black and white, dramatic shadows, venetian blind light pattern, smoke, 1940s detective movie',
+      negative: 'colorful, cheerful, modern, watermark' },
+    { id: 'fantasy', emoji: '🐉', title: 'Фэнтези', tags: 'magic · ethereal',
+      prompt: 'epic fantasy portrait, magical aura, ethereal lighting, ancient ruins background, mythical atmosphere, painterly',
+      negative: 'modern, urban, low quality, photographic' },
+    { id: 'watercolor', emoji: '🎨', title: 'Акварель', tags: 'paint · dreamy',
+      prompt: 'watercolor painting, soft washes, gentle ink lines, paper texture, dreamy palette, hand-painted feel',
+      negative: 'sharp, digital, photographic, low quality' },
+  ];
+
+  // ============================================================
+  // BLOCK LIBRARY (chip-blocks для добавления в промпт)
+  // ============================================================
+  var BLOCK_LIBRARY = {
+    style: { label: 'Стиль', emoji: '🎨', items: [
+      'cinematic', 'anime', 'cyberpunk', 'photorealistic', 'oil painting', 'watercolor',
+      'pixel art', 'pencil sketch', 'low poly', 'isometric', 'noir film', '3D Pixar',
+      'plasticine claymation', 'comic book', 'manga', 'baroque', 'art nouveau',
+      'pop art', 'vaporwave', 'synthwave', 'Studio Ghibli',
+    ]},
+    lighting: { label: 'Освещение', emoji: '💡', items: [
+      'soft natural light', 'golden hour', 'blue hour', 'neon glow', 'studio lighting',
+      'rim lighting', 'volumetric light rays', 'candlelight', 'harsh shadows',
+      'silhouette', 'backlit', 'dramatic side light', 'dappled sunlight',
+      'overcast', 'moonlight', 'underwater caustics', 'bioluminescent',
+    ]},
+    mood: { label: 'Настроение', emoji: '🎭', items: [
+      'mysterious', 'energetic', 'dreamy', 'nostalgic', 'epic', 'intimate', 'serene',
+      'tense', 'melancholic', 'whimsical', 'powerful', 'heroic', 'romantic',
+      'eerie', 'joyful', 'contemplative', 'minimalist',
+    ]},
+    setting: { label: 'Локация', emoji: '🏙️', items: [
+      'cyberpunk megacity', 'ancient forest', 'snowy mountains', 'tropical beach',
+      'desert dunes', 'medieval castle', 'futuristic spaceship', 'underwater coral reef',
+      'cozy cafe', 'art gallery', 'gothic cathedral', 'industrial warehouse',
+      'rooftop at sunset', 'rainy Tokyo street', 'Parisian apartment', 'space station',
+    ]},
+    camera: { label: 'Камера', emoji: '📸', items: [
+      'close-up portrait', 'extreme close-up', 'medium shot', 'wide shot', 'aerial drone view',
+      'low angle', 'high angle', 'Dutch angle', 'over-the-shoulder', 'POV',
+      'anamorphic lens', 'macro lens', 'fisheye', 'tilt-shift', 'shallow depth of field',
+      '35mm film',
+    ]},
+    color: { label: 'Цвет', emoji: '🌈', items: [
+      'teal & orange grade', 'pastel palette', 'monochrome', 'high contrast b&w',
+      'desaturated', 'vibrant saturated', 'warm tones', 'cool tones',
+      'sepia toned', 'duotone purple', 'neon pink & cyan', 'earthy tones',
+      'jewel tones', 'muted vintage', 'iridescent',
+    ]},
+    quality: { label: 'Качество', emoji: '✨', items: [
+      'highly detailed', '8k resolution', 'sharp focus', 'photorealistic', 'masterpiece',
+      'award-winning', 'trending on artstation', 'concept art quality', 'studio quality',
+      'hyperrealistic', 'professional photography', 'magazine cover',
+    ]},
+    motion: { label: 'Движение (видео)', emoji: '🎞️', items: [
+      'slow camera dolly', 'subtle hair movement', 'flowing fabric', 'rising smoke',
+      'falling petals', 'gentle wind', 'rain falling', 'cinemagraph loop',
+      'parallax effect', 'zoom in slowly', 'pan across scene', 'static portrait',
+      'particle drift', 'orbital camera',
+    ]},
+  };
+
+  var currentBlockTab = 'style';
+
+  // ============================================================
+  // NAVIGATION
+  // ============================================================
+  function showStep(idx) {
+    currentStep = idx;
+    steps.forEach(function(s, i) {
+      var el = document.getElementById(s);
+      if (el) el.classList.toggle('active', i === idx);
+    });
+    document.getElementById('btn-prev').style.display = idx > 0 ? '' : 'none';
+    document.getElementById('btn-next').style.display = idx < steps.length - 1 ? '' : 'none';
+    document.getElementById('btn-save').style.display = idx === steps.length - 1 ? '' : 'none';
+    renderNav();
+    if (idx === steps.length - 1) renderSummary();
+  }
+
+  function renderNav() {
+    var nav = document.getElementById('nav-steps');
+    nav.innerHTML = '';
+    stepLabels.forEach(function(label, i) {
+      var b = document.createElement('span');
+      b.className = 'badge ' + (i === currentStep ? 'bg-primary' :
+                               (i < currentStep ? 'bg-success' : 'bg-secondary'));
+      b.textContent = (i + 1) + '. ' + label;
+      if (i !== currentStep) {
+        b.style.cursor = 'pointer';
+        b.addEventListener('click', function() { showStep(i); });
+      }
+      nav.appendChild(b);
+    });
+  }
+
+  document.getElementById('btn-next').addEventListener('click', function() {
+    if (currentStep < steps.length - 1) showStep(currentStep + 1);
+  });
+  document.getElementById('btn-prev').addEventListener('click', function() {
+    if (currentStep > 0) showStep(currentStep - 1);
+  });
+
+  // ============================================================
+  // OPTION BUTTONS
+  // ============================================================
+  function makeBtn(text, value, selected, onClick) {
+    var btn = document.createElement('div');
+    btn.className = 'option-btn' + (selected ? ' selected' : '');
+    btn.textContent = text;
+    btn.dataset.value = value;
+    btn.addEventListener('click', function() {
+      btn.parentNode.querySelectorAll('.option-btn').forEach(function(b) { b.classList.remove('selected'); });
+      btn.classList.add('selected');
+      onClick(value, text);
+    });
+    return btn;
+  }
+
+  // ============================================================
+  // API LOADERS (используют твои существующие эндпоинты)
+  // ============================================================
+  function loadCategories() {
+    fetch('/admin/api/groups')
+      .then(function(r) { return r.json(); })
+      .then(function(groups) {
+        var grid = document.getElementById('category-grid');
+        grid.innerHTML = '';
+        if (!groups || groups.length === 0) {
+          grid.innerHTML = '<p class="text-muted">Категории не найдены</p>';
+          return;
+        }
+        groups.forEach(function(g) {
+          grid.appendChild(makeBtn(g.title, g.id, g.id === state.groupId, function(id, title) {
+            state.groupId = id;
+            state.groupCode = g.code;
+            state.groupTitle = title;
+            state.modelId = ''; state.modelTitle = '';
+            state.modeCode = ''; state.modeTitle = '';
+            state.configJson = {};
+            loadModels(id);
+            showStep(1);
+          }));
+        });
+      })
+      .catch(function() {
+        document.getElementById('category-grid').innerHTML =
+          '<p class="text-danger">Не удалось загрузить категории</p>';
+      });
+  }
+
+  function loadModels(groupId) {
+    var grid = document.getElementById('model-grid');
+    grid.innerHTML = '<p class="text-muted">Загружаю модели…</p>';
+    fetch('/admin/api/group/' + groupId + '/models')
+      .then(function(r) { return r.json(); })
+      .then(function(models) {
+        grid.innerHTML = '';
+        if (!models || models.length === 0) {
+          grid.innerHTML = '<p class="text-muted">Нет опубликованных моделей</p>';
+          return;
+        }
+        models.forEach(function(m) {
+          grid.appendChild(makeBtn(m.title, String(m.id), String(m.id) === String(state.modelId), function(id, title) {
+            state.modelId = id;
+            state.modelTitle = title;
+            state.modeCode = ''; state.modeTitle = '';
+            state.configJson = {};
+            loadModes(id);
+            loadDimensions(id);
+            showStep(2);
+          }));
+        });
+      });
+  }
+
+  function loadModes(modelId) {
+    var grid = document.getElementById('mode-grid');
+    grid.innerHTML = '<p class="text-muted">Загружаю режимы…</p>';
+    fetch('/admin/api/model/' + modelId + '/modes')
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        modes = data || [];
+        grid.innerHTML = '';
+        if (modes.length === 0) {
+          grid.innerHTML = '<p class="text-muted">У этой модели нет режимов — можно сразу к параметрам</p>';
+          return;
+        }
+        modes.forEach(function(m) {
+          grid.appendChild(makeBtn(m.title, m.code, m.code === state.modeCode, function(code, title) {
+            state.modeCode = code;
+            state.modeTitle = title;
+          }));
+        });
+      });
+  }
+
+  function loadDimensions(modelId) {
+    var container = document.getElementById('params-container');
+    container.innerHTML = '<p class="text-muted">Загружаю параметры…</p>';
+    fetch('/admin/api/model/' + modelId + '/dimensions')
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        dimensions = data || [];
+        container.innerHTML = '';
+        if (dimensions.length === 0) {
+          container.innerHTML = '<p class="text-muted">У этой модели нет настраиваемых параметров</p>';
+          return;
+        }
+        dimensions.forEach(function(dim) {
+          var div = document.createElement('div');
+          div.className = 'mb-3';
+          var lbl = document.createElement('label');
+          lbl.className = 'form-label';
+          lbl.textContent = dim.title;
+          div.appendChild(lbl);
+
+          var grid = document.createElement('div');
+          grid.className = 'option-grid';
+          (dim.options || []).forEach(function(opt) {
+            var selected = state.configJson[dim.code] === opt.code;
+            grid.appendChild(makeBtn(opt.title, opt.code, selected, function(code) {
+              state.configJson[dim.code] = code;
+            }));
+          });
+          div.appendChild(grid);
+          container.appendChild(div);
+        });
+      });
+  }
+
+  // ============================================================
+  // PROMPT BUILDER UI
+  // ============================================================
+  function renderTemplates() {
+    var row = document.getElementById('tpl-row');
+    row.innerHTML = '';
+    PROMPT_TEMPLATES.forEach(function(tpl) {
+      var card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'tpl-card';
+      card.innerHTML = '<div class="e">' + tpl.emoji + '</div>' +
+                       '<div class="t">' + escapeHtml(tpl.title) + '</div>' +
+                       '<div class="s">' + escapeHtml(tpl.tags) + '</div>';
+      card.addEventListener('click', function() {
+        var cur = document.getElementById('f-prompt').value;
+        if (cur && !confirm('Заменить текущий промпт на «' + tpl.title + '»?')) return;
+        document.getElementById('f-prompt').value = tpl.prompt;
+        document.getElementById('f-negative').value = tpl.negative;
+        updateCharCount();
+        updatePreview();
+      });
+      row.appendChild(card);
+    });
+  }
+
+  function renderBlockTabs() {
+    var tabs = document.getElementById('block-tabs');
+    tabs.innerHTML = '';
+    Object.keys(BLOCK_LIBRARY).forEach(function(key) {
+      var lib = BLOCK_LIBRARY[key];
+      var t = document.createElement('button');
+      t.type = 'button';
+      t.className = 'block-tab' + (key === currentBlockTab ? ' active' : '');
+      t.innerHTML = '<span>' + lib.emoji + '</span>' +
+                    '<span>' + lib.label + '</span>' +
+                    '<span class="c">' + lib.items.length + '</span>';
+      t.addEventListener('click', function() {
+        currentBlockTab = key;
+        renderBlockTabs();
+        renderBlockChips();
+      });
+      tabs.appendChild(t);
+    });
+  }
+
+  function renderBlockChips() {
+    var chips = document.getElementById('block-chips');
+    chips.innerHTML = '';
+    BLOCK_LIBRARY[currentBlockTab].items.forEach(function(item) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'option-btn subtle';
+      b.textContent = '+ ' + item;
+      b.addEventListener('click', function() {
+        var promptEl = document.getElementById('f-prompt');
+        var cur = (promptEl.value || '').trim();
+        if (cur.toLowerCase().indexOf(item.toLowerCase()) >= 0) {
+          showStatus('Уже есть в промпте', 'warn');
+          return;
+        }
+        promptEl.value = cur ? cur.replace(/,\s*$/, '') + ', ' + item : item;
+        updateCharCount();
+        updatePreview();
+        // small feedback
+        b.style.transform = 'scale(0.94)';
+        setTimeout(function() { b.style.transform = ''; }, 100);
+      });
+      chips.appendChild(b);
+    });
+  }
+
+  // ============================================================
+  // AI HELPER (локальная эвристика — на проде заменить на API)
+  // ============================================================
+  function composeFromIdea(idea) {
+    var lower = idea.toLowerCase();
+    var parts = [];
+
+    // Subject
+    var subjectMap = {
+      'девушк': 'young woman', 'парен': 'young man', 'мужчин': 'man', 'женщин': 'woman',
+      'кот': 'cat', 'собак': 'dog', 'портрет': 'portrait', 'ребен': 'child',
+    };
+    var subject = 'portrait';
+    for (var k in subjectMap) {
+      if (lower.indexOf(k) >= 0) { subject = subjectMap[k]; break; }
+    }
+
+    // Style detection
+    if (lower.match(/кибер|неон|cyberpunk|неонов/)) {
+      parts.push('cyberpunk megacity at night', 'neon signs', 'magenta and cyan rim light');
+    } else if (lower.match(/аниме|anime|гибли|ghibli/)) {
+      parts.push('anime style', 'soft natural light', 'Studio Ghibli inspired');
+    } else if (lower.match(/нуар|noir|чёрно-бел|черно-бел/)) {
+      parts.push('film noir aesthetic', 'high contrast black and white', 'dramatic shadows');
+    } else if (lower.match(/готик|gothic|тёмн|тёмная|тьм/)) {
+      parts.push('gothic atmosphere', 'moody dark lighting', 'baroque details');
+    } else if (lower.match(/пиксар|pixar|3d|мульт/)) {
+      parts.push('stylized 3D character', 'Pixar inspired', 'soft global illumination');
+    } else if (lower.match(/ретро|80|vhs|винтаж/)) {
+      parts.push('vintage VHS aesthetic', 'film grain', 'retro 80s vibe');
+    } else if (lower.match(/sci-fi|sci fi|космос|космич/)) {
+      parts.push('sci-fi futuristic', 'glowing details', 'cinematic');
+    } else if (lower.match(/фэнтези|fantasy|магия|magical/)) {
+      parts.push('epic fantasy', 'magical aura', 'ethereal lighting');
+    } else if (lower.match(/акварель|watercolor|карандаш/)) {
+      parts.push('watercolor painting', 'soft washes', 'hand-painted feel');
+    } else {
+      parts.push('cinematic style', 'dramatic lighting');
+    }
+
+    // Weather/environment
+    if (lower.match(/дожд|rain/)) parts.push('rain falling', 'wet reflections');
+    if (lower.match(/закат|sunset/)) parts.push('golden hour');
+    if (lower.match(/ноч|night/)) parts.push('night scene');
+    if (lower.match(/туман|fog/)) parts.push('foggy atmosphere');
+    if (lower.match(/снег|snow/)) parts.push('snow falling');
+
+    // Location
+    if (lower.match(/город|city|улиц/)) parts.push('urban setting');
+    if (lower.match(/лес|forest/)) parts.push('ancient forest');
+    if (lower.match(/пляж|beach/)) parts.push('tropical beach');
+    if (lower.match(/студи|studio/)) parts.push('studio backdrop');
+
+    // Quality
+    parts.push('shallow depth of field', 'highly detailed', '8k resolution');
+
+    // Dedupe
+    var seen = {};
+    var uniqueParts = parts.filter(function(p) {
+      if (seen[p]) return false;
+      seen[p] = true;
+      return true;
+    });
+
+    return {
+      prompt: subject + ', ' + uniqueParts.join(', '),
+      negative: 'low quality, blurry, watermark, text, extra fingers, deformed',
+    };
+  }
+
+  document.getElementById('btn-ai-generate').addEventListener('click', function() {
+    var idea = (document.getElementById('ai-idea').value || '').trim();
+    if (!idea) {
+      showStatus('Опиши идею одной фразой', 'warn');
+      document.getElementById('ai-idea').focus();
+      return;
+    }
+    var built = composeFromIdea(idea);
+    var cur = document.getElementById('f-prompt').value;
+    if (cur && !confirm('Заменить текущий промпт?')) return;
+    document.getElementById('f-prompt').value = built.prompt;
+    document.getElementById('f-negative').value = built.negative;
+    updateCharCount();
+    updatePreview();
+    showStatus('Промпт собран по идее', 'ok');
+  });
+
+  document.getElementById('btn-clear-prompt').addEventListener('click', function() {
+    var promptEl = document.getElementById('f-prompt');
+    if (!promptEl.value || confirm('Очистить промпт?')) {
+      promptEl.value = '';
+      updateCharCount();
+      updatePreview();
+    }
+  });
+
+  function updateCharCount() {
+    var v = document.getElementById('f-prompt').value || '';
+    document.getElementById('char-count').textContent = v.length;
+  }
+  document.getElementById('f-prompt').addEventListener('input', function() {
+    updateCharCount();
+    updatePreview();
+  });
+
+  // ============================================================
+  // SUMMARY
+  // ============================================================
+  function renderSummary() {
+    var html = '';
+    function row(label, value) {
+      var v = value && String(value).trim() ? escapeHtml(String(value)) : '<span class="text-muted">—</span>';
+      return '<div class="summary-row"><span class="summary-label">' + label + '</span><span class="summary-value">' + v + '</span></div>';
+    }
+    html += row('Категория', state.groupTitle);
+    html += row('Модель', state.modelTitle);
+    html += row('Режим', state.modeTitle);
+
+    dimensions.forEach(function(dim) {
+      var val = state.configJson[dim.code];
+      if (val) {
+        var opt = (dim.options || []).find(function(o) { return o.code === val; });
+        html += row(dim.title, opt ? opt.title : val);
+      }
+    });
+
+    html += '<hr>';
+    html += row('Заголовок', document.getElementById('f-title').value);
+    html += row('Описание', document.getElementById('f-description').value);
+    var promptVal = document.getElementById('f-prompt').value;
+    html += row('Промпт', promptVal ? (promptVal.length + ' символов') : '');
+    html += row('Negative', document.getElementById('f-negative').value ? 'да' : '');
+    html += row('Опубликовано', document.getElementById('f-published').checked ? '✓' : '');
+    html += row('Черновик', document.getElementById('f-draft').checked ? '✓' : '');
+    html += row('🔥 Горячий', document.getElementById('f-hot').checked ? '✓' : '');
+
+    document.getElementById('summary-content').innerHTML = html;
+  }
+
+  // ============================================================
+  // SAVE
+  // ============================================================
+  document.getElementById('btn-save').addEventListener('click', async function() {
+    var btn = this;
+    var title = document.getElementById('f-title').value.trim();
+    var prompt = document.getElementById('f-prompt').value.trim();
+
+    if (!title) {
+      showStatus('Введи заголовок', 'err');
+      return;
+    }
+    if (!prompt) {
+      showStatus('Промпт обязателен', 'err');
+      return;
+    }
+
+    btn.disabled = true;
+    showStatus('Сохраняю…', '');
+
+    var formData = new FormData();
+    formData.append('title', title);
+    formData.append('description', document.getElementById('f-description').value);
+    formData.append('prompt', prompt);
+    formData.append('model_id', state.modelId);
+    formData.append('mode_code', state.modeCode);
+    formData.append('trend_type', state.groupCode === 'image' ? 'image' : 'video');
+    formData.append('reference_media_type', document.getElementById('f-ref-type').value);
+    formData.append('order', document.getElementById('f-order').value);
+    formData.append('is_published', document.getElementById('f-published').checked);
+    formData.append('is_draft', document.getElementById('f-draft').checked);
+    formData.append('is_hot', document.getElementById('f-hot').checked);
+    formData.append('config_json', JSON.stringify(state.configJson));
+
+    var preview = document.getElementById('f-preview').files[0];
+    if (preview) formData.append('preview_file', preview);
+
+    var reference = document.getElementById('f-reference').files[0];
+    if (reference) formData.append('reference_file', reference);
+
+    if (state.trendId) formData.append('trend_id', state.trendId);
+
+    try {
+      var resp = await fetch('/admin/api/trend/save', { method: 'POST', body: formData });
+      var result = await resp.json();
+      if (result.success) {
+        showStatus('✓ Сохранено!', 'ok');
+        if (!state.trendId && result.trend_id) {
+          state.trendId = result.trend_id;
+          history.replaceState(null, '', '/admin/trend-editor/' + result.trend_id);
+        }
+      } else {
+        showStatus(result.error || 'Ошибка', 'err');
+      }
+    } catch (e) {
+      showStatus('Ошибка сети', 'err');
+    }
+    btn.disabled = false;
+  });
+
+  function showStatus(msg, kind) {
+    var el = document.getElementById('save-status');
+    if (!msg) { el.innerHTML = ''; return; }
+    var color = kind === 'ok' ? 'text-success' :
+                kind === 'err' ? 'text-danger' :
+                kind === 'warn' ? 'text-warning' : 'text-muted';
+    el.innerHTML = '<span class="' + color + '">' + escapeHtml(msg) + '</span>';
+    if (kind === 'ok' || kind === 'warn') {
+      setTimeout(function() { if (el.innerHTML.indexOf(msg) >= 0) el.innerHTML = ''; }, 3000);
+    }
+  }
+
+  // ============================================================
+  // PHONE PREVIEW
+  // ============================================================
+  document.getElementById('preview-toggle').addEventListener('click', function(e) {
+    var btn = e.target.closest('button[data-pm]');
+    if (!btn) return;
+    previewMode = btn.dataset.pm;
+    this.querySelectorAll('button').forEach(function(b) {
+      b.classList.toggle('on', b.dataset.pm === previewMode);
+    });
+    updatePreview();
+  });
+
+  // Live preview reads from form on every input
+  ['f-title', 'f-description', 'f-prompt'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('input', updatePreview);
+  });
+
+  // Read preview file → data URL for the mockup
+  document.getElementById('f-preview').addEventListener('change', function() {
+    var f = this.files && this.files[0];
+    if (!f) { state.previewDataUrl = ''; updatePreview(); return; }
+    if (f.size > 5 * 1024 * 1024) {
+      // Don't load huge files into the preview; keep upload but skip thumbnail
+      state.previewDataUrl = '';
+      updatePreview();
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function() {
+      state.previewDataUrl = reader.result;
+      updatePreview();
+    };
+    reader.readAsDataURL(f);
+  });
+
+  function getPhoneData() {
+    return {
+      title: document.getElementById('f-title').value || 'Без названия',
+      description: document.getElementById('f-description').value || '',
+      type: state.groupCode === 'image' ? 'image' : 'video',
+      duration: 5, // generic
+      price: 15,   // generic
+      thumb: state.previewDataUrl ||
+        'linear-gradient(135deg, #2a1a4a 0%, #6a3aaa 40%, #ff3e9a 100%)',
+      isDraft: document.getElementById('f-draft').checked,
+      isHot: document.getElementById('f-hot').checked,
+      isPublished: document.getElementById('f-published').checked,
+    };
+  }
+
+  function updatePreview() {
+    var frame = document.getElementById('phone-frame');
+    var d = getPhoneData();
+    frame.innerHTML = previewMode === 'feed' ? renderFeed(d) : renderDetail(d);
+  }
+
+  function thumbStyle(thumb) {
+    if (!thumb) return '';
+    if (thumb.indexOf('data:') === 0 || thumb.indexOf('http') === 0) {
+      return 'background-image:url(\'' + thumb + '\')';
+    }
+    return 'background:' + thumb;
+  }
+
+  function renderFeed(d) {
+    var typeBdg = d.type === 'image' ? '<span class="mp-bdg">Фото</span>'
+                                     : '<span class="mp-bdg">' + d.duration + 'c</span>';
+    var statusBdg = d.isDraft ? '<span class="mp-bdg draft">Драфт</span>' :
+                    d.isHot ? '<span class="mp-bdg hot">🔥</span>' :
+                    d.isPublished ? '<span class="mp-bdg new">Live</span>' : '';
+
+    var sampleCards = [
+      { thumb: 'linear-gradient(180deg, #ff8a5a 0%, #c84a8a 50%, #2a1a4a 100%)', title: 'АНИМЕ', sub: 'Видео из фото', bdg: 'Фото' },
+      { thumb: 'linear-gradient(135deg, #1a2a4a 0%, #3a5aaa 50%, #6a8aff 100%)', title: 'КОТИК В КОСМОСЕ', sub: 'Фото эффект', bdg: 'Фото' },
+      { thumb: 'linear-gradient(135deg, #2a0a1a 0%, #aa1a3a 40%, #ff3a6a 100%)', title: 'БУДУЩЕЕ', sub: 'Видео из фото', bdg: '10c' },
+      { thumb: 'linear-gradient(180deg, #1a1a2a 0%, #3a3a5a 60%, #5a5a7a 100%)', title: 'ГОТИКА', sub: 'Фото эффект', bdg: 'Фото' },
+      { thumb: 'linear-gradient(180deg, #0a1a3a 0%, #3a3a7a 50%, #aa3aff 100%)', title: 'ГЕРОЙ ФИЛЬМА', sub: 'Видео из фото', bdg: '10c' },
+    ];
+
+    var others = sampleCards.map(function(c) {
+      return '<div class="mp-card">' +
+        '<div class="mp-thumb" style="' + thumbStyle(c.thumb) + '"></div>' +
+        '<div class="mp-badges"><span class="mp-bdg">' + c.bdg + '</span></div>' +
+        '<div class="mp-info"><p class="mp-title">' + escapeHtml(c.title) + '</p>' +
+        '<p class="mp-sub">' + escapeHtml(c.sub) + '</p></div></div>';
+    }).join('');
+
+    return '<div class="mp-feed">' +
+      '<div class="mp-feed-head">' +
+        '<div class="mp-brand">' +
+          '<div class="mp-brand-mark">ч</div>' +
+          '<div class="mp-brand-text">ЧАППИ</div>' +
+        '</div>' +
+        '<div class="mp-balance"><i class="fas fa-gem"></i>120</div>' +
+      '</div>' +
+      '<div class="mp-feed-grid">' +
+        '<div class="mp-card hl">' +
+          '<div class="mp-thumb" style="' + thumbStyle(d.thumb) + '"></div>' +
+          '<div class="mp-badges">' + typeBdg + statusBdg + '</div>' +
+          '<div class="mp-info">' +
+            '<p class="mp-title">' + escapeHtml(d.title.toUpperCase()) + '</p>' +
+            '<p class="mp-sub">' + (d.type === 'image' ? 'Фото эффект' : 'Видео из фото') + '</p>' +
+          '</div>' +
+        '</div>' +
+        others +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderDetail(d) {
+    return '<div class="mp-detail">' +
+      '<div class="mp-detail-top">' +
+        '<div class="ic">←</div>' +
+        '<div class="step">Создание</div>' +
+        '<div class="ic">↑</div>' +
+      '</div>' +
+      '<div class="mp-hero" style="' + thumbStyle(d.thumb) + '">' +
+        '<div class="mp-play">▶</div>' +
+      '</div>' +
+      '<div class="mp-detail-info">' +
+        '<h1>' + escapeHtml(d.title) + '</h1>' +
+        '<p class="desc">' + escapeHtml(d.description || 'Описание появится здесь') + '</p>' +
+        '<span class="mp-tag">' + (d.type === 'image' ? 'Фото-эффект' : 'Видео из фото') + '</span>' +
+      '</div>' +
+      '<div class="mp-cta">✨ Создать за ' + d.price + ' 💎</div>' +
+    '</div>';
+  }
+
+  // ============================================================
+  // UTILS
+  // ============================================================
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function(c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  // ============================================================
+  // INIT
+  // ============================================================
+  renderTemplates();
+  renderBlockTabs();
+  renderBlockChips();
+  loadCategories();
+  updatePreview();
+  showStep(0);
+
+})();
+</script>
